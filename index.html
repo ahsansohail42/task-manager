@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#1d2433">
+<title>My Tasks</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>My Tasks</h1>
+  <nav aria-label="Views">
+    <button id="tabTasks" aria-pressed="true">Tasks</button>
+    <button id="tabLog" aria-pressed="false">Work log</button>
+  </nav>
+  <button id="sync" class="sync"><i></i><span></span></button>
+  <button id="install" class="ghost" hidden>Install app</button>
+  <button id="add" class="primary">Add task</button>
+</header>
+
+<main id="viewTasks" class="split">
+  <aside aria-labelledby="chaseH">
+    <h2 id="chaseH">Follow up today</h2>
+    <div id="chase"></div>
+  </aside>
+  <section aria-label="Open tasks">
+    <div id="people" class="people" role="group" aria-label="Filter by person"></div>
+    <div id="groups"></div>
+  </section>
+</main>
+
+<main id="viewLog" class="split" hidden>
+  <aside aria-label="Pick a date">
+    <div class="calhead">
+      <button id="calPrev" class="ghost" aria-label="Previous month">&#8249;</button>
+      <h2 id="calTitle"></h2>
+      <button id="calNext" class="ghost" aria-label="Next month">&#8250;</button>
+    </div>
+    <div id="cal" class="cal"></div>
+    <button id="calToday" class="ghost">Go to today</button>
+  </aside>
+  <section aria-live="polite">
+    <div class="loghead">
+      <div><h2 id="logTitle"></h2><p id="logCount"></p></div>
+      <button id="logAdd" class="ghost">Add finished work</button>
+      <button id="logExport" class="primary">Export</button>
+    </div>
+    <div id="logList"></div>
+  </section>
+</main>
+
+<dialog id="taskDlg" aria-labelledby="dlgTitle">
+  <form id="taskForm" method="dialog">
+    <h2 id="dlgTitle"></h2>
+    <label>Task<input name="title" required maxlength="300" autocomplete="off"></label>
+    <fieldset>
+      <legend>Priority</legend>
+      <div class="prio">
+        <label class="red"><input type="radio" name="priority" value="red"><span>Important</span></label>
+        <label class="green"><input type="radio" name="priority" value="green"><span>Less important</span></label>
+        <label class="yellow"><input type="radio" name="priority" value="yellow"><span>Least</span></label>
+      </div>
+    </fieldset>
+    <div class="two">
+      <label>Assigned by<input name="by" list="names" maxlength="80" autocomplete="off" placeholder="Who gave it to you"></label>
+      <label>Assigned to<input name="to" list="names" maxlength="80" autocomplete="off" placeholder="Leave empty if it's yours"></label>
+      <label>Due date<input type="date" name="due"></label>
+      <label id="followL">Follow up on<input type="date" name="follow"></label>
+      <label id="doneL">Completed on<input type="date" name="doneOn"></label>
+    </div>
+    <label>Notes<textarea name="note" rows="3" maxlength="4000"></textarea></label>
+    <div class="acts">
+      <button type="button" id="del" class="ghost danger">Delete</button>
+      <span></span>
+      <button type="button" class="ghost" data-close>Cancel</button>
+      <button class="primary" id="save"></button>
+    </div>
+  </form>
+</dialog>
+<datalist id="names"></datalist>
+
+<dialog id="expDlg" aria-labelledby="expT">
+  <form id="expForm" method="dialog">
+    <h2 id="expT">Export work log</h2>
+    <div class="quick">
+      <button type="button" class="ghost" data-range="day">Selected day</button>
+      <button type="button" class="ghost" data-range="week">This week</button>
+      <button type="button" class="ghost" data-range="month">This month</button>
+    </div>
+    <div class="two">
+      <label>From<input type="date" name="from" required></label>
+      <label>To<input type="date" name="to" required></label>
+    </div>
+    <p id="expCount" role="status"></p>
+    <div class="acts"><span></span>
+      <button type="button" class="ghost" data-close>Cancel</button>
+      <button class="primary" id="expGo">Download for Excel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="syncDlg" aria-labelledby="syncT">
+  <form id="syncForm" method="dialog">
+    <h2 id="syncT">Cloud sync</h2>
+    <p id="syncInfo"></p>
+    <label>Private repo<input name="repo" required placeholder="yourname/task-data" autocomplete="off" spellcheck="false"></label>
+    <label>GitHub token<input name="token" type="password" required autocomplete="off" placeholder="github_pat_..."></label>
+    <p id="syncErr" class="err" role="alert"></p>
+    <div class="acts">
+      <button type="button" id="disc" class="ghost danger">Disconnect</button><span></span>
+      <button type="button" class="ghost" data-close>Close</button>
+      <button class="primary" id="syncGo">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" hidden><span></span><button id="undo">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>
