@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const TKEY = 'mytasks.tasks', CKEY = 'mytasks.cloud';
 const PRIO = [['red', 'Important'], ['green', 'Less important'], ['yellow', 'Least']];
-const FIELDS = ['id', 'title', 'priority', 'by', 'to', 'due', 'follow', 'note', 'done', 'doneOn', 'doneAt', 'created', 'updated', 'deleted'];
+const FIELDS = ['id', 'kind', 'title', 'priority', 'by', 'to', 'due', 'follow', 'note', 'done', 'doneOn', 'doneAt', 'created', 'updated', 'deleted'];
 
 /* ---------- dates (always the computer's local day) ---------- */
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -18,7 +18,7 @@ const isDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
 function clean(t) {
   if (!t || typeof t !== 'object' || typeof t.id !== 'string') return null;
   const s = v => typeof v === 'string' ? v : '', n = v => Number.isFinite(v) ? v : 0, d = v => isDate(v) ? v : '';
-  return { id: t.id, title: s(t.title), priority: PRIO.some(p => p[0] === t.priority) ? t.priority : 'green', by: s(t.by), to: s(t.to),
+  return { id: t.id, kind: t.kind === 'client' ? 'client' : 'task', title: s(t.title), priority: PRIO.some(p => p[0] === t.priority) ? t.priority : 'green', by: s(t.by), to: s(t.to),
     due: d(t.due), follow: d(t.follow), note: s(t.note), done: !!t.done, doneOn: d(t.doneOn), doneAt: n(t.doneAt),
     created: n(t.created), updated: n(t.updated), deleted: !!t.deleted };
 }
@@ -32,7 +32,7 @@ function merge(a, b) {
     if (!o || t.updated > o.updated || (t.updated === o.updated && JSON.stringify(t) > JSON.stringify(o))) m.set(t.id, t);
   }
   const old = Date.now() - 180 * 864e5;
-  return [...m.values()].filter(t => !(t.deleted && t.updated < old));
+  return [...m.values()].filter(t => !(t.kind === 'task' && t.deleted && t.updated < old));
 }
 function load() {
   let raw = null;
@@ -40,6 +40,24 @@ function load() {
   catch (e) { if (raw) try { localStorage.setItem(TKEY + '.damaged', raw); } catch (_) {} return []; }
 }
 let tasks = load();
+/* Clients live in the same list as tasks, so they save and sync together. A task's "by" is the client's id. */
+const get = id => tasks.find(t => t.id === id);
+const clientId = name => 'c:' + name.trim().toLowerCase();
+/* The first version stored a plain name in "by". Turn those names into clients, keeping their color. */
+function migrate() {
+  const rank = { red: 0, green: 1, yellow: 2 }, made = new Map();
+  tasks = tasks.map(t => {
+    if (t.kind !== 'task' || !t.by || get(t.by)) return t;
+    const id = clientId(t.by);
+    if (!get(id)) {
+      const c = made.get(id);
+      if (!c) made.set(id, clean({ id, kind: 'client', title: t.by.trim(), priority: t.priority, created: t.created, updated: t.updated }));
+      else if (rank[t.priority] < rank[c.priority]) c.priority = t.priority;
+    }
+    return { ...t, by: id, updated: t.updated + 1 };
+  }).concat([...made.values()]);
+}
+migrate();
 let cloud = null; try { cloud = JSON.parse(localStorage.getItem(CKEY)); } catch (e) {}
 let person = '*', logDay = today(), calMonth = today().slice(0, 7), view = 'tasks', editing = null, lastDay = today();
 
@@ -55,9 +73,12 @@ function put(t) {
   tasks = tasks.filter(x => x.id !== t.id).concat(clean(t));
   store(); render(); queueSync();
 }
-const get = id => tasks.find(t => t.id === id);
 const change = (id, o) => put({ ...get(id), ...o });
-const live = () => tasks.filter(t => !t.deleted);
+const live = () => tasks.filter(t => !t.deleted && t.kind === 'task');
+const clients = () => tasks.filter(t => !t.deleted && t.kind === 'client').sort((a, b) => a.title.localeCompare(b.title));
+const byName = t => t.by ? get(t.by)?.title || '' : '';
+/* The client's color, or red once the due date arrives. Finished tasks keep the color they had that day. */
+const prio = t => t.due && t.due <= (t.done ? t.doneOn : today()) ? 'red' : get(t.by)?.priority || 'green';
 const open = () => live().filter(t => !t.done);
 const doneIn = (a, b) => live().filter(t => t.done && t.doneOn >= a && t.doneOn <= b).sort((x, y) => x.doneOn < y.doneOn ? -1 : x.doneOn > y.doneOn ? 1 : x.doneAt - y.doneAt);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -77,18 +98,18 @@ function el(tag, props, ...kids) {
 function row(t) {
   const bits = [];
   if (t.to) bits.push(el('span', { textContent: 'Assigned to ' + t.to }));
-  if (t.by) bits.push(el('span', { textContent: 'From ' + t.by }));
+  if (t.by) bits.push(el('span', { textContent: 'From ' + byName(t) }));
   if (!t.done && t.due) {
     const late = -diff(t.due, today());
     bits.push(el('span', { className: late >= 0 ? 'late' : '', textContent: late > 0 ? `Overdue by ${late} day${late > 1 ? 's' : ''}` : 'Due ' + rel(t.due) }));
   }
   if (!t.done && t.to && t.follow) bits.push(el('span', { textContent: 'Follow up ' + rel(t.follow) }));
-  const tick = el('button', { className: 'tick ' + t.priority + (t.done ? ' on' : ''), title: t.done ? 'Move back to open tasks' : 'Mark as done' }, el('i'));
+  const tick = el('button', { className: 'tick ' + prio(t) + (t.done ? ' on' : ''), title: t.done ? 'Move back to open tasks' : 'Mark as done' }, el('i'));
   tick.setAttribute('aria-label', tick.title + ': ' + t.title);
   tick.onclick = () => { if (!t.done) return finish(t.id); const b = { ...get(t.id) }; change(t.id, { done: false, doneOn: '', doneAt: 0 }); toast('Moved back to open tasks.', () => put(b)); };
   return el('li', null, tick, el('button', { className: 'open', onclick: () => edit(t) }, el('b', { textContent: t.title }), ...bits, t.note && el('em', { textContent: t.note })));
 }
-function render() { view === 'tasks' ? drawTasks() : drawLog(); badge(); }
+function render() { ({ tasks: drawTasks, clients: drawClients, log: drawLog })[view](); badge(); }
 
 const chasing = () => open().filter(t => t.to && t.follow && t.follow <= today()).sort((a, b) => a.follow < b.follow ? -1 : 1);
 function badge() {
@@ -114,11 +135,21 @@ function drawTasks() {
     ...[...names].sort().map(([k, v]) => chip(k, v.n, v.c))] : []));
   const shown = person === '*' ? all : all.filter(t => t.to.trim().toLowerCase() === person);
   const kids = PRIO.map(([p, label]) => {
-    const l = shown.filter(t => t.priority === p).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.created - b.created);
+    const l = shown.filter(t => prio(t) === p).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.created - b.created);
     return l.length ? el('div', { className: 'group ' + p }, el('h2', null, label, el('span', { textContent: l.length })), el('ul', { className: 'rows' }, ...l.map(row))) : null;
   }).filter(Boolean);
   if (!kids.length) kids.push(el('p', { className: 'empty', textContent: all.length ? 'No open tasks here.' : 'No open tasks. Add your first one with the button at the top.' }));
   $('groups').replaceChildren(...kids);
+}
+function drawClients() {
+  const all = open(), l = clients();
+  $('clientList').replaceChildren(...(l.length ? PRIO.map(([p, label]) => {
+    const g = l.filter(c => c.priority === p);
+    return g.length ? el('div', { className: 'group ' + p }, el('h2', null, label, el('span', { textContent: g.length })), el('ul', { className: 'rows' }, ...g.map(c => {
+      const n = all.filter(t => t.by === c.id).length;
+      return el('li', null, el('button', { className: 'open wide', onclick: () => editClient(c) }, el('b', { textContent: c.title }), el('span', { textContent: n ? `${n} open task${n > 1 ? 's' : ''}` : 'No open tasks' })));
+    }))) : null;
+  }).filter(Boolean) : [el('p', { className: 'empty', textContent: 'No clients yet. Add one here, or while adding a task.' })]));
 }
 function drawLog() {
   const [y, m] = calMonth.split('-').map(Number), first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
@@ -142,8 +173,7 @@ function drawLog() {
 }
 function show(v) {
   view = v;
-  $('viewTasks').hidden = v !== 'tasks'; $('viewLog').hidden = v !== 'log';
-  $('tabTasks').setAttribute('aria-pressed', v === 'tasks'); $('tabLog').setAttribute('aria-pressed', v === 'log');
+  for (const [k, n] of [['tasks', 'Tasks'], ['clients', 'Clients'], ['log', 'Log']]) { $('view' + n).hidden = v !== k; $('tab' + n).setAttribute('aria-pressed', v === k); }
   render();
 }
 let toastT;
@@ -158,16 +188,44 @@ const F = $('taskForm').elements;
 let followTouched = false;
 function edit(t, doneOn) {
   editing = t ? t.id : null; followTouched = !!t;
-  const v = t || { title: '', priority: 'red', by: '', to: '', due: '', follow: '', note: '', done: !!doneOn, doneOn: doneOn || '' };
+  const v = t || { title: '', by: null, to: '', due: '', follow: '', note: '', done: !!doneOn, doneOn: doneOn || '' };
   $('dlgTitle').textContent = t ? 'Edit task' : doneOn ? 'Add finished work' : 'Add task';
   $('save').textContent = t ? 'Save changes' : doneOn ? 'Add to work log' : 'Add task';
-  for (const k of ['title', 'by', 'to', 'due', 'follow', 'note', 'doneOn', 'priority']) F[k].value = v[k];
+  for (const k of ['title', 'to', 'due', 'follow', 'note', 'doneOn']) F[k].value = v[k];
+  const list = clients(), cur = v.by && get(v.by);
+  if (cur && cur.deleted) list.push(cur);
+  F.by.replaceChildren(el('option', { value: '', textContent: 'Choose from your list', disabled: true }), ...list.map(c => el('option', { value: c.id, textContent: c.title })),
+    el('option', { value: OWN, textContent: 'My own task' }), el('option', { value: NEW, textContent: '+ Add new person or client' }));
+  F.by.value = v.by === null ? '' : v.by || OWN;
+  F.newName.value = ''; F.newPrio.value = 'red'; byUI();
   $('del').hidden = !t; $('doneL').hidden = !v.done; F.doneOn.required = v.done; F.doneOn.max = today();
   $('taskForm').dataset.done = v.done ? '1' : '';
-  const names = new Map(); live().forEach(x => [x.by, x.to].forEach(n => { n = n.trim(); if (n) names.set(n.toLowerCase(), n); }));
+  const names = new Map(); live().forEach(x => { const n = x.to.trim(); if (n) names.set(n.toLowerCase(), n); });
   $('names').replaceChildren(...[...names.values()].sort().map(n => el('option', { value: n })));
   followUI(); $('taskDlg').showModal(); F.title.focus();
 }
+const OWN = '@own', NEW = '@new';
+function byUI() {
+  const v = F.by.value, isNew = v === NEW;
+  $('newBox').hidden = $('newBox').disabled = !isNew;
+  const c = get(v), p = isNew ? F.newPrio.value : c ? c.priority : v === OWN ? 'green' : '', due = F.due.value;
+  const red = p === 'red' || (due && due <= today());
+  $('hint').dataset.p = p && !$('taskForm').dataset.done ? (red ? 'red' : p) : '';
+  $('hint').textContent = !$('hint').dataset.p ? '' : p === 'red' ? 'This task will be red.' : red ? 'This task will be red because it is due.'
+    : `This task will be ${p}` + (due ? `, then turn red on ${nice(due)}.` : '. Add a due date and it turns red that day.');
+  F.newName.setCustomValidity(isNew && nameTaken(F.newName.value) ? 'This name is already in your list.' : '');
+}
+F.by.onchange = () => { byUI(); if (F.by.value === NEW) F.newName.focus(); };
+F.newName.oninput = F.due.oninput = byUI;
+F.newPrio.forEach(r => { r.onchange = byUI; });
+const nameTaken = (n, except) => clients().some(c => c.id !== except && same(c.title, n));
+function addClient(name, priority) {
+  let id = clientId(name); const old = get(id);
+  if (old && !old.deleted) id = 'c:' + crypto.randomUUID();
+  put({ id, kind: 'client', title: name.trim(), priority, created: Date.now() });
+  return id;
+}
+
 /* Giving a task to someone sets a follow up for tomorrow, so none get forgotten. */
 function followUI() {
   const on = !!F.to.value.trim() && !$('taskForm').dataset.done;
@@ -179,8 +237,10 @@ F.follow.oninput = () => { followTouched = true; };
 $('taskForm').onsubmit = e => {
   const title = F.title.value.trim(), done = !!$('taskForm').dataset.done;
   if (!title) { e.preventDefault(); F.title.value = ''; F.title.reportValidity(); return; }
+  if (F.by.value === NEW && !F.newName.value.trim()) { e.preventDefault(); F.newName.value = ''; F.newName.reportValidity(); return; }
+  const by = F.by.value === NEW ? addClient(F.newName.value, F.newPrio.value) : F.by.value === OWN ? '' : F.by.value;
   const old = editing && get(editing), to = F.to.value.trim();
-  const t = { ...(old || { id: crypto.randomUUID(), created: Date.now(), doneAt: done ? Date.now() : 0 }), title, priority: F.priority.value, by: F.by.value.trim(), to,
+  const t = { ...(old || { id: crypto.randomUUID(), created: Date.now(), doneAt: done ? Date.now() : 0 }), title, by, to,
     due: F.due.value, follow: to ? F.follow.value : '', note: F.note.value.trim() };
   /* "done" may have changed on another device while this box was open */
   if (done) { t.done = true; t.doneOn = F.doneOn.value; }
@@ -188,6 +248,25 @@ $('taskForm').onsubmit = e => {
   put(t);
 };
 $('del').onclick = () => { const b = { ...get(editing) }; $('taskDlg').close(); change(b.id, { deleted: true }); toast('Task deleted.', () => put(b)); };
+
+/* ---------- clients ---------- */
+const C = $('clientForm').elements;
+let editingC = null;
+function editClient(c) {
+  editingC = c ? c.id : null;
+  $('clientT').textContent = c ? 'Edit client' : 'Add client';
+  C.cname.value = c ? c.title : ''; C.cprio.value = c ? c.priority : 'red'; C.cname.setCustomValidity('');
+  $('clientDel').hidden = !c; $('clientDlg').showModal(); C.cname.focus();
+}
+C.cname.oninput = () => C.cname.setCustomValidity(nameTaken(C.cname.value, editingC) ? 'This name is already in your list.' : '');
+$('clientForm').onsubmit = e => {
+  const n = C.cname.value.trim();
+  if (!n) { e.preventDefault(); C.cname.value = ''; C.cname.reportValidity(); return; }
+  editingC ? change(editingC, { title: n, priority: C.cprio.value }) : addClient(n, C.cprio.value);
+};
+$('clientDel').onclick = () => { const b = { ...get(editingC) }; $('clientDlg').close(); change(b.id, { deleted: true }); toast('Removed from your list. Their tasks stay.', () => put(b)); };
+$('clientAdd').onclick = () => editClient();
+$('tabClients').onclick = () => show('clients');
 
 /* ---------- export ---------- */
 const X = $('expForm').elements;
@@ -208,7 +287,7 @@ const cell = v => '"' + (/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""
 $('expForm').onsubmit = () => {
   const a = X.from.value, b = X.to.value, label = Object.fromEntries(PRIO);
   const rows = [['Completed on', 'Task', 'Priority', 'Assigned by', 'Assigned to', 'Due date', 'Notes'],
-    ...doneIn(a, b).map(t => [t.doneOn, t.title, label[t.priority], t.by, t.to || 'Me', t.due, t.note])];
+    ...doneIn(a, b).map(t => [t.doneOn, t.title, label[prio(t)], byName(t) || 'Me', t.to || 'Me', t.due, t.note])];
   const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const link = el('a', { href: url, download: a === b ? `work-log ${a}.csv` : `work-log ${a} to ${b}.csv` });
   document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -250,7 +329,7 @@ async function round(c) {
     } else if (r.status === 404) await checkRepo(c);
     else throw new SyncErr('GitHub answered with error ' + r.status + '.');
     if (cloud !== c) return;
-    const before = pack(tasks); tasks = merge(tasks, remote); store();
+    const before = pack(tasks); tasks = merge(tasks, remote); migrate(); store();
     if (pack(tasks) !== before) render();
     const body = pack(tasks);
     if (sha && body === pack(remote)) return;

@@ -16,6 +16,7 @@
   <h1>My Tasks</h1>
   <nav aria-label="Views">
     <button id="tabTasks" aria-pressed="true">Tasks</button>
+    <button id="tabClients" aria-pressed="false">Clients</button>
     <button id="tabLog" aria-pressed="false">Work log</button>
   </nav>
   <button id="sync" class="sync"><i></i><span></span></button>
@@ -32,6 +33,14 @@
     <div id="people" class="people" role="group" aria-label="Filter by person"></div>
     <div id="groups"></div>
   </section>
+</main>
+
+<main id="viewClients" class="single" hidden>
+  <div class="loghead">
+    <div><h2>People and clients</h2><p>Their color decides the color of every task they give you.</p></div>
+    <button id="clientAdd" class="primary">Add client</button>
+  </div>
+  <div id="clientList"></div>
 </main>
 
 <main id="viewLog" class="split" hidden>
@@ -58,16 +67,18 @@
   <form id="taskForm" method="dialog">
     <h2 id="dlgTitle"></h2>
     <label>Task<input name="title" required maxlength="300" autocomplete="off"></label>
-    <fieldset>
-      <legend>Priority</legend>
+    <label>Assigned by<select name="by" required></select></label>
+    <fieldset id="newBox" class="newbox" hidden disabled>
+      <label>New person or client<input name="newName" required maxlength="80" autocomplete="off" placeholder="Name"></label>
+      <p class="lab">How important is their work?</p>
       <div class="prio">
-        <label class="red"><input type="radio" name="priority" value="red"><span>Important</span></label>
-        <label class="green"><input type="radio" name="priority" value="green"><span>Less important</span></label>
-        <label class="yellow"><input type="radio" name="priority" value="yellow"><span>Least</span></label>
+        <label class="red"><input type="radio" name="newPrio" value="red"><span>Important</span></label>
+        <label class="green"><input type="radio" name="newPrio" value="green"><span>Less important</span></label>
+        <label class="yellow"><input type="radio" name="newPrio" value="yellow"><span>Least</span></label>
       </div>
     </fieldset>
+    <p id="hint" class="hint" role="status"></p>
     <div class="two">
-      <label>Assigned by<input name="by" list="names" maxlength="80" autocomplete="off" placeholder="Who gave it to you"></label>
       <label>Assigned to<input name="to" list="names" maxlength="80" autocomplete="off" placeholder="Leave empty if it's yours"></label>
       <label>Due date<input type="date" name="due"></label>
       <label id="followL">Follow up on<input type="date" name="follow"></label>
@@ -79,6 +90,26 @@
       <span></span>
       <button type="button" class="ghost" data-close>Cancel</button>
       <button class="primary" id="save"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="clientDlg" aria-labelledby="clientT">
+  <form id="clientForm" method="dialog">
+    <h2 id="clientT"></h2>
+    <label>Name<input name="cname" required maxlength="80" autocomplete="off"></label>
+    <fieldset>
+      <legend>How important is their work?</legend>
+      <div class="prio">
+        <label class="red"><input type="radio" name="cprio" value="red"><span>Important</span></label>
+        <label class="green"><input type="radio" name="cprio" value="green"><span>Less important</span></label>
+        <label class="yellow"><input type="radio" name="cprio" value="yellow"><span>Least</span></label>
+      </div>
+    </fieldset>
+    <p class="hint">Important clients' tasks are always red. Other tasks turn red on their due date.</p>
+    <div class="acts">
+      <button type="button" id="clientDel" class="ghost danger">Delete</button><span></span>
+      <button type="button" class="ghost" data-close>Cancel</button>
+      <button class="primary">Save</button>
     </div>
   </form>
 </dialog>
